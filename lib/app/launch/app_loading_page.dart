@@ -175,7 +175,7 @@ class _BrandLockup extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Image.asset(
-              'assets/zhuxiang_logo.png',
+              'assets/logo/logo.png',
               width: logoSize,
               height: logoSize,
               fit: BoxFit.contain,

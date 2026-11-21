@@ -77,16 +77,24 @@ Future<HouseExtraFilterSelection?> showMoreFilterSheet(
     useSafeArea: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _MoreFilterSheet(
-      sort: sort,
-      decoration: decoration,
-      orientation: orientation,
-      rentMode: rentMode,
-      rentType: rentType,
-      facilityIds: facilityIds,
-      tagIds: tagIds,
-      facilities: facilities,
-      tags: tags,
+    builder: (context) => Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+        ),
+        child: _MoreFilterSheet(
+          sort: sort,
+          decoration: decoration,
+          orientation: orientation,
+          rentMode: rentMode,
+          rentType: rentType,
+          facilityIds: facilityIds,
+          tagIds: tagIds,
+          facilities: facilities,
+          tags: tags,
+        ),
+      ),
     ),
   );
 }

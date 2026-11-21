@@ -48,6 +48,7 @@ class CsMessage {
     this.metadataJson,
     required this.status,
     required this.createdAt,
+    this.sequenceNo,
   });
 
   factory CsMessage.fromJson(Map<String, dynamic> json) {
@@ -59,6 +60,7 @@ class CsMessage {
       metadataJson: json['metadataJson']?.toString(),
       status: json['status']?.toString() ?? 'SENT',
       createdAt: _requiredDateTime(json['createdAt'], 'createdAt'),
+      sequenceNo: (json['sequenceNo'] as num?)?.toInt(),
     );
   }
 
@@ -69,6 +71,7 @@ class CsMessage {
   final String? metadataJson;
   final String status;
   final DateTime createdAt;
+  final int? sequenceNo;
 
   bool get isUser => role == 'USER';
   bool get isAssistant => role == 'ASSISTANT';

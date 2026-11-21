@@ -34,8 +34,19 @@ class CustomerServiceApi {
     return _mapPage(result, CsSession.fromJson);
   }
 
-  Future<ApiResult<List<CsMessage>>> getMessages(String sessionId) async {
-    final result = await _apiClient.get('$_base/sessions/$sessionId/messages');
+  Future<ApiResult<List<CsMessage>>> getMessages(
+    String sessionId, {
+    int limit = 50,
+    int? beforeSequenceNo,
+  }) async {
+    final queryParameters = <String, dynamic>{'limit': limit};
+    if (beforeSequenceNo != null) {
+      queryParameters['beforeSequenceNo'] = beforeSequenceNo;
+    }
+    final result = await _apiClient.get(
+      '$_base/sessions/$sessionId/messages',
+      queryParameters: queryParameters,
+    );
     return _mapList(result, CsMessage.fromJson);
   }
 

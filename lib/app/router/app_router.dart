@@ -43,6 +43,7 @@ import '../../features/lease/presentation/pages/move_out_inspection_page.dart';
 import '../../features/lease/presentation/pages/my_leases_page.dart';
 import '../../features/lock/presentation/pages/unlock_records_page.dart';
 import '../../features/lock/presentation/pages/tenant_lock_unlock_page.dart';
+import '../../features/lock/presentation/pages/lock_management_page.dart';
 import '../../features/message/domain/entities/app_message.dart';
 import '../../features/message/presentation/pages/message_detail_page.dart';
 import '../../features/message/presentation/pages/message_page.dart';
@@ -605,7 +606,7 @@ class AppRouter {
       GoRoute(
         name: RouteNames.lock,
         path: RoutePaths.lock,
-        builder: (context, state) => const AppPlaceholderPage(title: '智能门锁'),
+        builder: (context, state) => const LockManagementPage(),
       ),
 
       // ── 报修 ──

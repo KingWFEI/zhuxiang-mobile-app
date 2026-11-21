@@ -365,7 +365,7 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
     try {
       final expiresIn = await ref
           .read(authControllerProvider.notifier)
-          .sendSmsCode(phone: phone, scene: 'login');
+          .sendSmsCode(phone: phone, scene: 'change_phone');
       if (!mounted) return;
       if (expiresIn != null) {
         AppToast.show(context, '验证码已发送', type: AppToastType.success);

@@ -149,14 +149,45 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         .sendSmsCode(phone: phone, scene: 'login');
     if (!mounted) return null;
     if (result == null) {
+      final state = ref.read(authControllerProvider);
+      if (state.smsErrorCode == 'PHONE_NOT_REGISTERED') {
+        await _promptRegister(phone);
+        return null;
+      }
       _showMessage(
-        ref.read(authControllerProvider).errorMessage ?? '验证码发送失败，请稍后重试',
+        state.errorMessage ?? '验证码发送失败，请稍后重试',
         type: AppToastType.error,
       );
       return null;
     }
     _showMessage('验证码已发送，${result.expiresIn} 秒内有效', type: AppToastType.success);
     return result;
+  }
+
+  /// 手机号未注册时引导用户前往注册，并带上已填写的手机号
+  Future<void> _promptRegister(String phone) async {
+    final goRegister = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('该手机号尚未注册'),
+        content: Text('$phone 还没有注册账号，是否立即注册？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('去注册'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || goRegister != true) return;
+    await context.pushNamed(
+      RouteNames.register,
+      queryParameters: {'phone': phone},
+    );
   }
 
   Future<void> _handleGuestBrowse() async {

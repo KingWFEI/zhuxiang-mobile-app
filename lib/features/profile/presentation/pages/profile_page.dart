@@ -25,9 +25,6 @@ class ProfilePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).user;
     final homeState = ref.watch(currentHomeProvider);
-    final overview = user == null
-        ? null
-        : ref.watch(profileOverviewProvider).valueOrNull;
     return Scaffold(
       backgroundColor: const Color(0xFFF4F8FF),
       body: Stack(
@@ -56,9 +53,6 @@ class ProfilePage extends ConsumerWidget {
                   else
                     _UserIdentityCard(
                       user: user,
-                      favoriteCount: overview?.favoriteCount ?? 0,
-                      appointmentCount: overview?.appointmentCount ?? 0,
-                      isVerified: overview?.isVerified ?? user.isVerified,
                       onTap: () => context.pushNamed(RouteNames.settings),
                     ),
                   if (user != null) ...[
@@ -76,10 +70,7 @@ class ProfilePage extends ConsumerWidget {
 
   Future<void> _refresh(WidgetRef ref, bool signedIn) async {
     try {
-      await Future.wait([
-        ref.refresh(currentHomeProvider.future),
-        if (signedIn) ref.refresh(profileOverviewProvider.future),
-      ]);
+      await Future.wait([ref.refresh(currentHomeProvider.future)]);
     } on Object {
       // 页面会继续显示原有功能入口，接口错误不阻塞下拉刷新结束。
     }
@@ -176,18 +167,9 @@ class _ProfileTopBar extends StatelessWidget {
 }
 
 class _UserIdentityCard extends StatelessWidget {
-  const _UserIdentityCard({
-    required this.user,
-    required this.favoriteCount,
-    required this.appointmentCount,
-    required this.isVerified,
-    required this.onTap,
-  });
+  const _UserIdentityCard({required this.user, required this.onTap});
 
   final AuthUser user;
-  final int favoriteCount;
-  final int appointmentCount;
-  final bool isVerified;
   final VoidCallback onTap;
 
   @override
@@ -284,7 +266,6 @@ class _UserIdentityCard extends StatelessWidget {
                     child: _IdentityMetric(
                       icon: HugeIcons.strokeRoundedStar,
                       label: '收藏',
-                      value: '$favoriteCount',
                       onTap: () => context.pushNamed(RouteNames.favoriteHouses),
                     ),
                   ),
@@ -293,7 +274,6 @@ class _UserIdentityCard extends StatelessWidget {
                     child: _IdentityMetric(
                       icon: HugeIcons.strokeRoundedCalendar01,
                       label: '预约',
-                      value: '$appointmentCount',
                       onTap: () => context.pushNamed(RouteNames.appointment),
                     ),
                   ),
@@ -302,11 +282,6 @@ class _UserIdentityCard extends StatelessWidget {
                     child: _IdentityMetric(
                       icon: HugeIcons.strokeRoundedUserIdVerification,
                       label: '实名认证',
-                      value: isVerified ? '已认证' : '未认证',
-                      valueColor: isVerified
-                          ? AppColors.primary
-                          : AppColors.warning,
-                      valueFontSize: isVerified ? null : 13,
                       onTap: () => context.pushNamed(RouteNames.realNameAuth),
                     ),
                   ),
@@ -350,18 +325,12 @@ class _IdentityMetric extends StatelessWidget {
   const _IdentityMetric({
     required this.icon,
     required this.label,
-    required this.value,
     required this.onTap,
-    this.valueColor,
-    this.valueFontSize,
   });
 
   final List<List<dynamic>> icon;
   final String label;
-  final String value;
   final VoidCallback onTap;
-  final Color? valueColor;
-  final double? valueFontSize;
 
   @override
   Widget build(BuildContext context) {
@@ -374,33 +343,18 @@ class _IdentityMetric extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              HugeIcon(icon: icon, color: const Color(0xFF347FF0), size: 22),
-              const SizedBox(width: 7),
+              HugeIcon(icon: icon, color: const Color(0xFF347FF0), size: 20),
+              const SizedBox(width: 6),
               Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 11,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: valueColor ?? AppColors.textPrimary,
-                        fontSize: valueFontSize ?? 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -528,7 +482,6 @@ class _ProfileDashboardState extends ConsumerState<_ProfileDashboard> {
   Widget build(BuildContext context) {
     final data = widget.homeState.valueOrNull;
     final homes = data?.homes ?? const <CurrentHome>[];
-    final lock = data?.lock;
     final isLandlord = ref.watch(
       authControllerProvider.select(
         (state) => state.user?.role.usesLandlordShell ?? false,
@@ -607,26 +560,19 @@ class _ProfileDashboardState extends ConsumerState<_ProfileDashboard> {
         _ServiceSection(
           title: '常用服务',
           services: _commonServices,
-          onTap: (service) =>
-              _openService(context, service.action, homes: homes, lock: lock),
+          onTap: (service) => _openService(context, service.action),
         ),
         const SizedBox(height: AppCardSpacing.betweenCards),
         _ServiceSection(
           title: '更多功能',
           services: moreServices,
-          onTap: (service) =>
-              _openService(context, service.action, homes: homes, lock: lock),
+          onTap: (service) => _openService(context, service.action),
         ),
       ],
     );
   }
 
-  Future<void> _openService(
-    BuildContext context,
-    _ServiceAction action, {
-    required List<CurrentHome> homes,
-    required LockInfo? lock,
-  }) async {
+  Future<void> _openService(BuildContext context, _ServiceAction action) async {
     switch (action) {
       case _ServiceAction.lease:
         context.pushNamed(RouteNames.lease);
@@ -639,26 +585,7 @@ class _ProfileDashboardState extends ConsumerState<_ProfileDashboard> {
       case _ServiceAction.appointment:
         context.pushNamed(RouteNames.appointment);
       case _ServiceAction.lock:
-        final leaseId = lock?.isLeaseInvalidForLock == false
-            ? lock?.leaseId ?? ''
-            : homes
-                      .where(
-                        (home) =>
-                            home.leaseId.isNotEmpty &&
-                            home.lockId?.isNotEmpty == true &&
-                            home.lockStatus.toUpperCase() != 'UNBOUND',
-                      )
-                      .map((home) => home.leaseId)
-                      .firstOrNull ??
-                  '';
-        if (leaseId.isNotEmpty) {
-          context.pushNamed(
-            RouteNames.tenantLockUnlock,
-            pathParameters: {'leaseId': leaseId},
-          );
-        } else {
-          context.pushNamed(RouteNames.lock);
-        }
+        context.pushNamed(RouteNames.lock);
       case _ServiceAction.orders:
         context.pushNamed(RouteNames.rentOrders);
       case _ServiceAction.favorite:

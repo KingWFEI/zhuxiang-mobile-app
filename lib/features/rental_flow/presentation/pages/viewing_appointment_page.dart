@@ -518,7 +518,7 @@ class _HouseSummaryCard extends StatelessWidget {
                   Text(
                     detail == null || detail.price <= 0
                         ? '价格面议'
-                        : '¥${detail.price}/月',
+                        : '¥${_formatRentPrice(detail.price)}/月',
                     style: AppTextStyles.titleMedium.copyWith(
                       color: AppColors.error,
                       fontSize: 17,
@@ -1227,6 +1227,13 @@ String _dateTimeRange(DateTime start, DateTime end) {
   }
   return '${_fullDate(localStart)} ${_hourMinute(localStart)}–'
       '${_fullDate(localEnd)} ${_hourMinute(localEnd)}';
+}
+
+String _formatRentPrice(int priceInCents) {
+  final yuan = priceInCents / 100;
+  return yuan == yuan.roundToDouble()
+      ? yuan.toInt().toString()
+      : yuan.toStringAsFixed(2);
 }
 
 String _todaySuffix(DateTime date) {

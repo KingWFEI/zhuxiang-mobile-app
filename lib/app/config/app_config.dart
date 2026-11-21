@@ -13,9 +13,9 @@ class AppConfig {
 
   static String get baseUrl {
     return switch (currentEnv) {
-      AppEnv.dev => 'http://10.103.179.201:8000/api',
-      AppEnv.staging => 'https://staging.example.com/api',
-      AppEnv.prod => 'https://api.example.com/api',
+      AppEnv.dev => 'http://10.223.160.205:8000/api',
+      AppEnv.staging => 'https://kingwangf.fun/api',
+      AppEnv.prod => 'https://liuzongxian.top/api',
     };
   }
 

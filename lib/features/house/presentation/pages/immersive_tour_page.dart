@@ -9,6 +9,7 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/network/api_result.dart';
 import '../../data/models/immersive_tour.dart';
 import '../../data/providers/house_providers.dart';
+import '../immersive_tour_payload.dart';
 
 class ImmersiveTourPage extends ConsumerWidget {
   const ImmersiveTourPage({required this.houseId, super.key});
@@ -126,7 +127,7 @@ class _ImmersiveTourWebViewState extends State<_ImmersiveTourWebView> {
     if (!_isPageReady || _hasInjectedTour) return;
 
     _debugLogTourHotspots(widget.tour);
-    final payload = jsonEncode(widget.tour.toJson());
+    final payload = jsonEncode(buildImmersiveTourPayload(widget.tour));
     try {
       await _controller.runJavaScript('window.renderTour($payload);');
       if (mounted) {

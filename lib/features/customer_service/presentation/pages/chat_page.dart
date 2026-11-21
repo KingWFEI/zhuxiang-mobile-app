@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../../app/router/route_names.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_radius.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -15,11 +17,14 @@ import '../../../../core/widgets/app_toast.dart';
 import '../../data/providers/cs_providers.dart';
 import '../../data/services/customer_service_api.dart';
 import '../../domain/entities/cs_entities.dart';
+import '../widgets/customer_service_header.dart';
+
+const _messagePageSize = 20;
 
 final _messagesProvider = FutureProvider.autoDispose
     .family<List<CsMessage>, String>((ref, sessionId) async {
       final api = ref.read(csApiProvider);
-      final result = await api.getMessages(sessionId);
+      final result = await api.getMessages(sessionId, limit: _messagePageSize);
       if (result is ApiSuccess<List<CsMessage>>) {
         return result.data;
       }
@@ -40,11 +45,15 @@ class ChatPage extends ConsumerStatefulWidget {
 class _ChatPageState extends ConsumerState<ChatPage> {
   final _inputCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  double? _lastScrollPixels;
   bool _isSending = false;
   String _streamingContent = '';
   StreamSubscription<SseEvent>? _sseSub;
   final List<CsMessage> _messages = [];
   bool _historyLoaded = false;
+  bool _historyRequestEnabled = false;
+  bool _hasMoreHistory = false;
+  bool _isLoadingOlder = false;
   Timer? _dotsTimer;
   int _dotsCount = 0;
   String? _resolvedSessionId;
@@ -67,12 +76,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     super.initState();
     if (widget.sessionId != null) {
       _resolvedSessionId = widget.sessionId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _historyRequestEnabled = true);
+      });
     } else {
       // 推迟到首帧后执行，避免 enter 的 HTTP 请求和 setState 在转场动画期间阻塞主线程
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _enter();
       });
     }
+    _scrollCtrl.addListener(_onScroll);
   }
 
   Future<void> _enter() async {
@@ -82,7 +95,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final result = await api.enterSession();
     if (!mounted) return;
     if (result is ApiSuccess<EnterSessionResponse>) {
-      setState(() => _resolvedSessionId = result.data.sessionId);
+      setState(() {
+        _resolvedSessionId = result.data.sessionId;
+        _historyRequestEnabled = true;
+      });
       _isEntering = false;
       return;
     }
@@ -94,7 +110,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
     if (r2 is ApiSuccess<CsSession>) {
-      setState(() => _resolvedSessionId = r2.data.id);
+      setState(() {
+        _resolvedSessionId = r2.data.id;
+        _historyRequestEnabled = true;
+      });
       _isEntering = false;
       return;
     }
@@ -113,6 +132,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   void dispose() {
     _inputCtrl.dispose();
+    _scrollCtrl.removeListener(_onScroll);
     _scrollCtrl.dispose();
     _sseSub?.cancel();
     _dotsTimer?.cancel();
@@ -134,6 +154,91 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     });
   }
 
+  void _onScroll() {
+    if (!_scrollCtrl.hasClients) {
+      _lastScrollPixels = null;
+      return;
+    }
+
+    final pixels = _scrollCtrl.position.pixels;
+    final movingTowardHistory =
+        _lastScrollPixels != null && pixels < _lastScrollPixels!;
+    _lastScrollPixels = pixels;
+
+    if (!movingTowardHistory ||
+        pixels > 72 ||
+        !_historyLoaded ||
+        !_hasMoreHistory ||
+        _isLoadingOlder) {
+      return;
+    }
+    _loadOlderMessages();
+  }
+
+  Future<void> _loadOlderMessages() async {
+    final sessionId = _effectiveSessionId;
+    if (sessionId.isEmpty || _messages.isEmpty) return;
+    final beforeSequenceNo = _messages.first.sequenceNo;
+    if (beforeSequenceNo == null) {
+      setState(() => _hasMoreHistory = false);
+      return;
+    }
+
+    final oldPixels = _scrollCtrl.position.pixels;
+    final oldMaxScrollExtent = _scrollCtrl.position.maxScrollExtent;
+    setState(() => _isLoadingOlder = true);
+
+    final result = await ref
+        .read(csApiProvider)
+        .getMessages(
+          sessionId,
+          limit: _messagePageSize,
+          beforeSequenceNo: beforeSequenceNo,
+        );
+    if (!mounted) return;
+
+    if (result is ApiSuccess<List<CsMessage>>) {
+      final existingIds = _messages.map((message) => message.id).toSet();
+      final olderMessages = result.data
+          .where((message) => !existingIds.contains(message.id))
+          .toList(growable: false);
+      setState(() {
+        _messages.insertAll(0, olderMessages);
+        _hasMoreHistory = result.data.length >= _messagePageSize;
+        _isLoadingOlder = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scrollCtrl.hasClients) return;
+        final newMaxScrollExtent = _scrollCtrl.position.maxScrollExtent;
+        final target = oldPixels + (newMaxScrollExtent - oldMaxScrollExtent);
+        _scrollCtrl.jumpTo(target.clamp(0.0, newMaxScrollExtent).toDouble());
+      });
+      return;
+    }
+
+    setState(() => _isLoadingOlder = false);
+    if (result is ApiFailure<List<CsMessage>>) {
+      AppToast.show(context, result.message, type: AppToastType.error);
+    }
+  }
+
+  void _scrollToBottomAfterHistoryLoad({int attempt = 0}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollCtrl.hasClients) return;
+
+      final position = _scrollCtrl.position;
+      if (position.pixels < position.maxScrollExtent) {
+        position.jumpTo(position.maxScrollExtent);
+      }
+
+      // ListView.builder estimates unbuilt Markdown row heights. Recheck after
+      // layout so the initial position stays at the actual end of the list.
+      if (attempt < 2) {
+        _scrollToBottomAfterHistoryLoad(attempt: attempt + 1);
+      }
+    });
+  }
+
   Future<void> _startNewSession() async {
     final api = ref.read(csApiProvider);
     final r = await api.createSession();
@@ -143,6 +248,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _resolvedSessionId = r.data.id;
         _messages.clear();
         _historyLoaded = false;
+        _historyRequestEnabled = true;
+        _hasMoreHistory = false;
+        _lastScrollPixels = null;
         _isSending = false;
         _streamingContent = '';
       });
@@ -211,7 +319,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   _streamingContent = '';
                   _isSending = false;
                 });
-                ref.invalidate(_messagesProvider(_effectiveSessionId));
                 _scrollToBottom(animate: true);
               case 'session_timeout':
                 _dotsTimer?.cancel();
@@ -255,43 +362,49 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _historyLoaded &&
       !_isSending;
 
+  void _handleBack() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.goNamed(RouteNames.home);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final sid = _effectiveSessionId;
-    if (sid.isEmpty || _isEntering) {
-      return Scaffold(
-        backgroundColor: const Color(0xFFF3F5F4),
-        appBar: AppBar(title: const Text('智能客服')),
-        body: const Center(child: AppLoadingView(message: '进入智能客服...')),
-      );
-    }
-
-    final async = ref.watch(_messagesProvider(sid));
+    final hasSession = sid.isNotEmpty && !_isEntering;
+    final async = hasSession && _historyRequestEnabled
+        ? ref.watch(_messagesProvider(sid))
+        : const AsyncLoading<List<CsMessage>>();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F5F4),
-      appBar: AppBar(
-        title: const Text('智能客服'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add_comment_outlined, size: 20),
-            tooltip: '新建会话',
-            onPressed: _ready ? _startNewSession : null,
-          ),
-          // IconButton(
-          //     icon: const Icon(Icons.history, size: 20),
-          //     tooltip: '历史会话',
-          //     onPressed: _ready
-          //         ? () =>
-          //             context.pushNamed(RouteNames.customerService)
-          //         : null),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(child: _body(async)),
-          _inputBar(),
-        ],
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            CustomerServiceHeader(
+              title: '智能客服',
+              onBack: _handleBack,
+              trailing: IconButton(
+                icon: const Icon(Icons.add_comment_outlined, size: 20),
+                tooltip: '新建会话',
+                onPressed: _ready ? _startNewSession : null,
+              ),
+            ),
+            Expanded(
+              child: !hasSession
+                  ? const Center(child: AppLoadingView(message: '正在连接勿忧管家...'))
+                  : Column(
+                      children: [
+                        Expanded(child: _body(async)),
+                        _inputBar(),
+                      ],
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -300,12 +413,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // 首次加载完成：延迟一帧同步到本地列表（不在 build 中直接改 _messages）
     if (!_historyLoaded && async is AsyncData<List<CsMessage>>) {
       _historyLoaded = true;
+      _hasMoreHistory = async.value.length >= _messagePageSize;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           setState(() {
             _messages.replaceRange(0, _messages.length, async.value);
           });
-          _scrollToBottom(); // 初始加载用 jumpTo，不阻塞
+          _scrollToBottomAfterHistoryLoad();
         }
       });
     }
@@ -338,9 +452,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         AppSpacing.pageHorizontal,
         AppSpacing.lg,
       ),
-      itemCount: msgs.length + (_isSending ? 1 : 0),
+      itemCount: msgs.length + (_isLoadingOlder ? 1 : 0) + (_isSending ? 1 : 0),
       itemBuilder: (_, i) {
-        if (i == msgs.length && _isSending) {
+        if (_isLoadingOlder && i == 0) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
+        }
+        final messageIndex = i - (_isLoadingOlder ? 1 : 0);
+        if (messageIndex == msgs.length && _isSending) {
           return _bubble(
             isUser: false,
             content: _streamingContent,
@@ -348,7 +475,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             dots: _streamingContent.isEmpty ? _dotsCount : 0,
           );
         }
-        final m = msgs[i];
+        final m = msgs[messageIndex];
         return _bubble(isUser: m.isUser, content: m.content, streaming: false);
       },
     );
@@ -404,6 +531,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   Widget _inputBar() {
+    final canSend = _historyLoaded && !_isSending;
     return SafeArea(
       child: Container(
         padding: const EdgeInsets.fromLTRB(
@@ -421,7 +549,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             Expanded(
               child: TextField(
                 controller: _inputCtrl,
-                enabled: !_isSending,
+                enabled: canSend,
                 decoration: InputDecoration(
                   hintText: '输入消息...',
                   hintStyle: AppTextStyles.bodyMedium.copyWith(
@@ -449,10 +577,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               width: 40,
               height: 40,
               child: IconButton(
-                onPressed: _isSending ? null : () => _sendMessage(),
+                onPressed: canSend ? () => _sendMessage() : null,
                 icon: Icon(
                   Icons.send_rounded,
-                  color: _isSending ? AppColors.textMuted : AppColors.primary,
+                  color: canSend ? AppColors.primary : AppColors.textMuted,
                   size: 22,
                 ),
                 padding: EdgeInsets.zero,

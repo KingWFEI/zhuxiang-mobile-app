@@ -33,6 +33,19 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   bool _hasAgreed = false;
   bool _showPassword = false;
   bool _showConfirmPassword = false;
+  bool _prefilled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_prefilled) return;
+    _prefilled = true;
+    // 从登录页「去注册」跳转过来时，把手机号带进表单
+    final phone = GoRouterState.of(context).uri.queryParameters['phone'];
+    if (phone != null && phone.isNotEmpty) {
+      _phoneController.text = phone;
+    }
+  }
 
   @override
   void dispose() {

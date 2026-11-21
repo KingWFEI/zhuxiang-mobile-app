@@ -66,6 +66,7 @@ class AuthState {
     this.isGuest = false,
     this.errorMessage,
     this.smsRetryAfter,
+    this.smsErrorCode,
   });
 
   /// 当前登录用户，null 表示未登录
@@ -89,6 +90,9 @@ class AuthState {
   /// 服务端拒绝重复发送时返回的剩余冷却秒数
   final int? smsRetryAfter;
 
+  /// 验证码发送失败时的业务错误码（如 PHONE_NOT_REGISTERED）
+  final String? smsErrorCode;
+
   /// 是否已登录
   bool get isLoggedIn => user != null;
 
@@ -107,6 +111,8 @@ class AuthState {
     bool clearError = false,
     int? smsRetryAfter,
     bool clearSmsRetryAfter = false,
+    String? smsErrorCode,
+    bool clearSmsErrorCode = false,
   }) {
     return AuthState(
       user: clearUser ? null : user ?? this.user,
@@ -118,6 +124,9 @@ class AuthState {
       smsRetryAfter: clearSmsRetryAfter
           ? null
           : smsRetryAfter ?? this.smsRetryAfter,
+      smsErrorCode: clearSmsErrorCode
+          ? null
+          : smsErrorCode ?? this.smsErrorCode,
     );
   }
 }
@@ -197,7 +206,7 @@ class AuthController extends StateNotifier<AuthState> {
 
   /// 发送短信验证码
   ///
-  /// [phone] 手机号，[scene] 使用场景（login / register）。
+  /// [phone] 手机号，[scene] 使用场景（login / register / change_phone）。
   /// 返回有效时长（秒），失败返回 null。
   Future<SmsCodeResult?> sendSmsCode({
     required String phone,
@@ -207,6 +216,7 @@ class AuthController extends StateNotifier<AuthState> {
       isSendingCode: true,
       clearError: true,
       clearSmsRetryAfter: true,
+      clearSmsErrorCode: true,
     );
     try {
       final result = await _useCases.sendSmsCode(phone: phone, scene: scene);
@@ -217,6 +227,7 @@ class AuthController extends StateNotifier<AuthState> {
         isSendingCode: false,
         errorMessage: _messageFromError(error),
         smsRetryAfter: error is ApiException ? error.retryAfter : null,
+        smsErrorCode: error is ApiException ? error.businessCode : null,
       );
       return null;
     }
